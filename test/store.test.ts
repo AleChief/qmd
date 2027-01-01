@@ -1592,6 +1592,31 @@ describe("Path Context", () => {
 
     await cleanupTestDb(store);
   });
+
+  test("a context covers its directory, not siblings that share the prefix", async () => {
+    const store = await createTestStore();
+    const collectionName = await createTestCollection({ pwd: "/test/collection", glob: "**/*.md" });
+    await addPathContext(collectionName, "/", "Personal notes");
+    await addPathContext(collectionName, "/work", "Work notes");
+    await addPathContext(collectionName, "/work/plan.md", "Release plan");
+
+    for (const displayPath of ["work/plan.md", "work/budget.md", "workshop/bench.md", "work.md"]) {
+      await insertTestDocument(store.db, collectionName, { name: displayPath, displayPath });
+    }
+
+    const expected = {
+      "work/plan.md": "Personal notes\n\nWork notes\n\nRelease plan",
+      "work/budget.md": "Personal notes\n\nWork notes",
+      "workshop/bench.md": "Personal notes",
+      "work.md": "Personal notes",
+    };
+    for (const [path, context] of Object.entries(expected)) {
+      expect(store.getContextForFile(`/test/collection/${path}`), path).toBe(context);
+      expect(store.getContextForPath(collectionName, path), path).toBe(context);
+    }
+
+    await cleanupTestDb(store);
+  });
 });
 
 // =============================================================================
@@ -4091,6 +4116,22 @@ describe("Fuzzy Matching", () => {
 
     const similar = store.findSimilarFiles("docs/readme.md", 3, 5);
     expect(similar).toContain("docs/readme.md");
+
+    await cleanupTestDb(store);
+  });
+
+  test("findSimilarFiles suggests a file for a mistyped collection/path", async () => {
+    const store = await createTestStore();
+    const collectionName = await createTestCollection({ pwd: "/test/research-notes" });
+    await insertTestDocument(store.db, collectionName, { name: "garden", displayPath: "garden.md" });
+
+    // The form search results use, and its qmd:// spelling
+    for (const query of [`${collectionName}/gardn.md`, `qmd://${collectionName}/gardn.md`]) {
+      expect(store.findSimilarFiles(query, 3, 5), query).toEqual([`${collectionName}/garden.md`]);
+      const result = store.findDocument(query);
+      expect("error" in result && result.error === "not_found" && result.similarFiles, query).toEqual([`${collectionName}/garden.md`]);
+    }
+    expect(store.findSimilarFiles("gardn.md", 3, 5)).toEqual(["garden.md"]);
 
     await cleanupTestDb(store);
   });
