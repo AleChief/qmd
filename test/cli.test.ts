@@ -1087,6 +1087,28 @@ describe("CLI Get Command", () => {
     expect(exitCode).toBe(1);
   });
 
+  test("rejects -l, --from and --max-bytes values that are not whole numbers", async () => {
+    const cases = [
+      ["get", "README.md", "-l", "abc"],
+      ["get", "README.md", "-l", "-5"],
+      ["get", "README.md", "-l"],
+      ["get", "README.md", "--from", "12a"],
+      ["multi-get", "README.md", "-l", "2.5"],
+      ["multi-get", "README.md", "--max-bytes", "20KB"],
+    ];
+    for (const args of cases) {
+      const { stdout, stderr, exitCode } = await runQmd(args);
+      const flag = args[2]!;
+      expect(exitCode, args.join(" ")).toBe(1);
+      expect(stdout).toBe("");
+      expect(stderr).toContain(`Invalid ${flag} value`);
+    }
+
+    const valid = await runQmd(["get", "README.md", "--from", "1", "-l", "1"]);
+    expect(valid.exitCode).toBe(0);
+    expect(valid.stdout).toMatch(/^1: # Test Project$/m);
+  });
+
   test("clamps negative --from to top of file (no silent tail content)", async () => {
     const baseline = await runQmd(["get", "README.md"]);
     const negative = await runQmd(["get", "README.md", "--from", "-19"]);

@@ -2160,6 +2160,17 @@ function parsePositiveInteger(raw: unknown, flag: string): number {
   return parsed;
 }
 
+/** `--from` also takes zero and negative lines; getDocument clamps them to 1. */
+function parseLineNumber(raw: unknown, flag: string): number {
+  const parsed = Number(raw);
+  if (!Number.isSafeInteger(parsed)) {
+    console.error(`Invalid ${flag} value: ${String(raw)}`);
+    console.error(`${flag} must be a line number`);
+    process.exit(1);
+  }
+  return parsed;
+}
+
 function parseNonNegativeInteger(raw: unknown, flag: string): number {
   const parsed = Number(raw);
   if (!Number.isSafeInteger(parsed) || parsed < 0) {
@@ -4834,8 +4845,9 @@ if (isMain) {
         console.error("Usage: qmd get <filepath>[:from[:count]] [--from <line>] [-l <lines>] [--no-line-numbers] [--full-path]");
         process.exit(1);
       }
-      const fromLine = cli.values.from ? parseInt(cli.values.from as string, 10) : undefined;
-      const maxLines = cli.values.l ? parseInt(cli.values.l as string, 10) : undefined;
+      // String(): a flag given without its value parses as `true`
+      const fromLine = cli.values.from ? parseLineNumber(String(cli.values.from), "--from") : undefined;
+      const maxLines = cli.values.l ? parseNonNegativeInteger(String(cli.values.l), "-l") : undefined;
       // Line numbers default ON for get; opt out with --no-line-numbers.
       const getLineNumbers = !cli.values["no-line-numbers"];
       getDocument(cli.args[0], fromLine, maxLines, getLineNumbers, !!cli.values["full-path"]);
@@ -4848,8 +4860,8 @@ if (isMain) {
         console.error("  pattern: glob (e.g., 'journals/2025-05*.md') or comma-separated list");
         process.exit(1);
       }
-      const maxLinesMulti = cli.values.l ? parseInt(cli.values.l as string, 10) : undefined;
-      const maxBytes = cli.values["max-bytes"] ? parseInt(cli.values["max-bytes"] as string, 10) : DEFAULT_MULTI_GET_MAX_BYTES;
+      const maxLinesMulti = cli.values.l ? parseNonNegativeInteger(String(cli.values.l), "-l") : undefined;
+      const maxBytes = cli.values["max-bytes"] ? parseNonNegativeInteger(String(cli.values["max-bytes"]), "--max-bytes") : DEFAULT_MULTI_GET_MAX_BYTES;
       // Line numbers default ON for multi-get; opt out with --no-line-numbers.
       const mgLineNumbers = !cli.values["no-line-numbers"];
       multiGet(cli.args[0], maxLinesMulti, maxBytes, cli.opts.format, mgLineNumbers, !!cli.values["full-path"]);
