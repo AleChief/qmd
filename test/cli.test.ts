@@ -7,12 +7,13 @@
 
 import { describe, test, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { chmod, copyFile, mkdtemp, rm, writeFile, mkdir, rename } from "fs/promises";
-import { existsSync, lstatSync, readFileSync, symlinkSync, writeFileSync, unlinkSync } from "fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, symlinkSync, writeFileSync, unlinkSync } from "fs";
 import { tmpdir } from "os";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import { spawn } from "child_process";
 import { setTimeout as sleep } from "timers/promises";
+import YAML from "yaml";
 import { buildEditorUri, termLink, resolveEmbedModelForCli } from "../src/cli/qmd.ts";
 import { openDatabase } from "../src/db.ts";
 import { createStore, insertContent, insertDocument } from "../src/store.ts";
@@ -1086,6 +1087,28 @@ describe("CLI Get Command", () => {
     expect(exitCode).toBe(1);
   });
 
+  test("rejects -l, --from and --max-bytes values that are not whole numbers", async () => {
+    const cases = [
+      ["get", "README.md", "-l", "abc"],
+      ["get", "README.md", "-l", "-5"],
+      ["get", "README.md", "-l"],
+      ["get", "README.md", "--from", "12a"],
+      ["multi-get", "README.md", "-l", "2.5"],
+      ["multi-get", "README.md", "--max-bytes", "20KB"],
+    ];
+    for (const args of cases) {
+      const { stdout, stderr, exitCode } = await runQmd(args);
+      const flag = args[2]!;
+      expect(exitCode, args.join(" ")).toBe(1);
+      expect(stdout).toBe("");
+      expect(stderr).toContain(`Invalid ${flag} value`);
+    }
+
+    const valid = await runQmd(["get", "README.md", "--from", "1", "-l", "1"]);
+    expect(valid.exitCode).toBe(0);
+    expect(valid.stdout).toMatch(/^1: # Test Project$/m);
+  });
+
   test("clamps negative --from to top of file (no silent tail content)", async () => {
     const baseline = await runQmd(["get", "README.md"]);
     const negative = await runQmd(["get", "README.md", "--from", "-19"]);
@@ -1165,6 +1188,25 @@ describe("CLI Multi-Get Command", () => {
     }
   });
 
+  test("glob matches name their collection, so equal paths can be told apart", async () => {
+    const other = await mkdtemp(join(tmpdir(), "qmd-multi-get-other-"));
+    await writeFile(join(other, "README.md"), "# Other Project\n");
+    await runQmd(["collection", "add", other, "--name", "other"], { dbPath: localDbPath });
+
+    const { stdout } = await runQmd(["multi-get", "*/README.md", "--json"], { dbPath: localDbPath });
+    const entries: { file: string; body: string }[] = JSON.parse(stdout);
+    expect(entries.map(e => e.file).sort()).toEqual(["qmd://fixtures/README.md", "qmd://other/README.md"]);
+
+    // The printed path leads back to the same document, also from the skip hint
+    for (const { file, body } of entries) {
+      const got = await runQmd(["get", file], { dbPath: localDbPath });
+      expect(got.stdout).toContain(body);
+    }
+    const skipped = await runQmd(["multi-get", "other/*.md", "--max-bytes", "1"], { dbPath: localDbPath });
+    expect(skipped.stdout).toContain("Use 'qmd get qmd://other/README.md' to retrieve.");
+    await rm(other, { recursive: true, force: true });
+  });
+
   test("--format files emits docid as its own CSV field (#760)", async () => {
     const { stdout, exitCode } = await runQmd(
       ["multi-get", "README.md", "--format", "files"],
@@ -1227,6 +1269,20 @@ describe("CLI Multi-Get Command", () => {
     const raw = await runQmd(["multi-get", "README.md", "--no-line-numbers"], { dbPath: localDbPath });
     expect(raw.exitCode).toBe(0);
     expect(raw.stdout).not.toMatch(/^1: /m);
+  });
+
+  test("-l counts only the lines it leaves out", async () => {
+    const collection = await mkdtemp(join(tmpdir(), "qmd-multi-get-lines-"));
+    await writeFile(join(collection, "three.md"), "one\ntwo\nthree\n");
+    await runQmd(["collection", "add", collection, "--name", "lines"], { dbPath: localDbPath });
+
+    const bodyFor = async (...flags: string[]) => {
+      const { stdout } = await runQmd(["multi-get", "lines/three.md", "--json", ...flags], { dbPath: localDbPath });
+      return JSON.parse(stdout)[0].body;
+    };
+    expect(await bodyFor("-l", "3")).toBe("1: one\n2: two\n3: three");
+    expect(await bodyFor("-l", "1")).toBe("1: one\n\n[... truncated 2 more lines]");
+    await rm(collection, { recursive: true, force: true });
   });
 
   test("--full-path --md shows ./-prefixed on-disk paths and drops the docid", async () => {
@@ -1301,6 +1357,30 @@ describe("CLI Update Command", () => {
     const { stdout, exitCode } = await runQmd(["update"], { dbPath: localDbPath });
     expect(exitCode).toBe(0);
     expect(stdout).toContain("Updating");
+  });
+
+  test("finds a collection whose path starts with ~/, as in example-index.yml", async () => {
+    const { dbPath, configDir } = await createIsolatedTestEnv("update-home");
+    const home = join(realpathSync(testDir), `home-${Date.now()}`);
+    await mkdir(join(home, "notes", "work"), { recursive: true });
+    await writeFile(join(home, "notes", "work", "plan.md"), "# Plan\n\nkept under the home directory\n");
+    await writeFile(join(configDir, "index.yml"), "collections:\n  notes:\n    path: ~/notes\n    pattern: \"**/*.md\"\n");
+    const opts = { dbPath, configDir, env: { HOME: home } };
+
+    const update = await runQmd(["update"], opts);
+    expect(update.stdout + update.stderr).not.toContain("Collection root not found");
+    expect(update.stdout).toContain("1 new, 0 updated, 0 unchanged, 0 removed");
+
+    // Commands that start from a path on disk find the collection as well
+    const context = await runQmd(["context", "add", "Work notes"], { ...opts, cwd: join(home, "notes", "work") });
+    expect(context.stdout).toContain("Added context for: qmd://notes/work");
+    const got = await runQmd(["get", join(home, "notes", "work", "plan.md")], opts);
+    expect(got.stdout).toContain("kept under the home directory");
+    const duplicate = await runQmd(["collection", "add", join(home, "notes"), "--name", "again"], opts);
+    expect(duplicate.stderr).toContain("A collection already exists for this path and pattern");
+
+    // The file keeps the spelling the user chose
+    expect(readFileSync(join(configDir, "index.yml"), "utf-8")).toContain("path: ~/notes");
   });
 
   test("deactivates stale docs when collection has zero matching files", async () => {
@@ -1766,6 +1846,30 @@ describe("CLI Context Management", () => {
     ], { dbPath: localDbPath });
     expect(exitCode).toBe(0);
     expect(stdout).toContain("✓ Removed context for: qmd://fixtures/notes");
+  });
+
+  test("changes and removes contexts written with a leading slash", async () => {
+    // The spelling of example-index.yml and the README
+    const configPath = join(testConfigDir, "index.yml");
+    const config = YAML.parse(readFileSync(configPath, "utf-8"));
+    config.collections.fixtures.context = { "/": "Root", "/notes": "Notes", "/docs": "Docs" };
+    writeFileSync(configPath, YAML.stringify(config));
+    const env = { dbPath: localDbPath };
+    const contexts = () => YAML.parse(readFileSync(configPath, "utf-8")).collections.fixtures.context;
+
+    const status = await runQmd(["status"], env);
+    expect(status.stdout).toContain("/notes: Notes");
+    expect(status.stdout).not.toContain("//notes");
+
+    expect((await runQmd(["context", "add", "qmd://fixtures/notes", "New notes"], env)).exitCode).toBe(0);
+    expect(contexts()).toEqual({ "/": "Root", "/notes": "New notes", "/docs": "Docs" });
+    const got = await runQmd(["get", "notes/meeting.md"], env);
+    expect(got.stdout).toContain("Folder Context: Root\n\nNew notes\n---");
+
+    expect((await runQmd(["context", "rm", "qmd://fixtures/"], env)).exitCode).toBe(0);
+    expect((await runQmd(["context", "rm", "qmd://fixtures/notes/"], env)).exitCode).toBe(0);
+    expect(contexts()).toEqual({ "/docs": "Docs" });
+    expect((await runQmd(["context", "rm", "qmd://fixtures/doc"], env)).exitCode).toBe(1);
   });
 
   test("fails to remove non-existent context", async () => {

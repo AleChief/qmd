@@ -322,6 +322,27 @@ describe("Path fidelity — CLI integration", () => {
     expect(getOut).toContain("Budget & Revenue (Q4) [2024].md");
   });
 
+  // Windows does not allow "?" in a file name.
+  test.skipIf(process.platform === "win32")("(6) a file with a question mark in its name opens by its search path", async () => {
+    const env = await createCrazyCollection("question-mark");
+    const opts = { cwd: env.collectionDir, dbPath: env.dbPath, configDir: env.configDir };
+    await writeFile(join(env.collectionDir, "subdir", "What is this?.md"), "# FAQ\n\nAnswer with searchterm-delta.\n");
+    await runQmd(["collection", "add", env.collectionDir, "--name", "crazytest"], opts);
+    await runQmd(["context", "add", "qmd://crazytest/subdir", "Questions and answers"], opts);
+
+    const search = await runQmd(["search", "searchterm-delta", "--json"], opts);
+    const [hit] = JSON.parse(search.stdout) as Array<{ file: string; context?: string }>;
+    expect(hit).toMatchObject({ file: "qmd://crazytest/subdir/What is this?.md", context: "Questions and answers" });
+
+    const got = await runQmd(["get", hit!.file], opts);
+    expect(got.exitCode, `get failed: ${got.stderr}`).toBe(0);
+    expect(got.stdout).toContain("searchterm-delta");
+
+    const fullPath = await runQmd(["search", "searchterm-delta", "--json", "--full-path"], opts);
+    expect(JSON.parse(fullPath.stdout)[0].file).toBe("./subdir/What is this?.md");
+    expect(fullPath.stderr).not.toContain("could not resolve");
+  });
+
   test("normal filenames are still stored correctly (regression)", async () => {
     const { stdout, exitCode } = await runQmd(
       ["search", "Plain filename", "--json"],

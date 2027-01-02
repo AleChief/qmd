@@ -283,6 +283,27 @@ describe("MCP and HTTP metadata filter", () => {
     return { status: res.status, json: await res.json() };
   }
 
+  test("MCP query tells that vec and hyde need embeddings", async () => {
+    const hint = "No vector embeddings yet. Run `qmd embed`";
+    for (const type of ["vec", "hyde"]) {
+      const { json } = await callQueryTool({ searches: [{ type, query: "keyword body" }], rerank: false });
+      expect(json.result.isError, type).toBe(true);
+      expect(json.result.content[0].text).toContain(hint);
+    }
+
+    // The lex part still answers; the note says that the other part did not run
+    const mixed = await callQueryTool({
+      searches: [{ type: "lex", query: "http keyword" }, { type: "vec", query: "keyword body" }],
+      rerank: false,
+    });
+    expect(mixed.json.result.isError).toBeFalsy();
+    expect(mixed.json.result.structuredContent.results).toHaveLength(3);
+    expect(mixed.json.result.content[0].text).toContain(hint);
+
+    const lexOnly = await callQueryTool({ searches: [{ type: "lex", query: "http keyword" }], rerank: false });
+    expect(lexOnly.json.result.content[0].text).not.toContain(hint);
+  });
+
   test("MCP initialization lists tools without reading metadata value rows", async () => {
     const internal = createInternalStore(dbPath);
     // Make value-table reads fail deterministically instead of testing a noisy

@@ -3454,6 +3454,7 @@ describe("Reindex Collection file sync state (#962)", () => {
 
       const result = await reindexCollection(store, dir, "**/*.md", "notes");
       expect(result.skippedFiles).toEqual([{ file: "doc.md", code: "FILE_TOO_LARGE" }]);
+      expect(result.removed).toBe(1);
       expect(activeBody(store, "notes", "doc.md")).toBeUndefined();
       expect(syncRowCount(store, "notes", "doc.md")).toBe(0);
     } finally {
@@ -3471,8 +3472,13 @@ describe("Reindex Collection file sync state (#962)", () => {
       await reindexCollection(store, dir, "**/*.md", "notes");
       await writeFile(file, "");
 
-      await reindexCollection(store, dir, "**/*.md", "notes");
+      const result = await reindexCollection(store, dir, "**/*.md", "notes");
+      expect(result).toMatchObject({ indexed: 0, updated: 0, unchanged: 0, removed: 1 });
       expect(activeBody(store, "notes", "doc.md")).toBeUndefined();
+
+      // The file is still there and still empty: nothing left to remove
+      const again = await reindexCollection(store, dir, "**/*.md", "notes");
+      expect(again.removed).toBe(0);
     } finally {
       await rm(dir, { recursive: true, force: true });
       await cleanupTestDb(store);
@@ -7295,6 +7301,22 @@ describe("parseVirtualPath", () => {
       collectionName: "collection",
       path: "path.md",
       indexName: "docs-v2",
+    });
+  });
+
+  test("keeps a question mark that belongs to the file name", () => {
+    expect(parseVirtualPath("qmd://notes/faq/What is this?.md")).toEqual({
+      collectionName: "notes",
+      path: "faq/What is this?.md",
+    });
+    expect(parseVirtualPath("qmd://notes/Why?.md?index=docs-v2")).toEqual({
+      collectionName: "notes",
+      path: "Why?.md",
+      indexName: "docs-v2",
+    });
+    expect(parseVirtualPath("qmd://notes/Really?")).toEqual({
+      collectionName: "notes",
+      path: "Really?",
     });
   });
 

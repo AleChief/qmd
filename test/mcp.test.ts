@@ -1408,6 +1408,47 @@ describe("MCP HTTP Transport — 2026-07-28 protocol", () => {
     expect(json.error?.code).toBe(-32020);
   });
 
+  test("tools reject limits that are not positive integers", async () => {
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const { json } = await postMcp(
+        {
+          jsonrpc: "2.0",
+          id: 3,
+          method: "tools/call",
+          params: { name, arguments: args, _meta: mcp2026Meta },
+        },
+        {
+          "MCP-Protocol-Version": MCP_2026,
+          "Mcp-Method": "tools/call",
+          "Mcp-Name": name,
+        },
+      );
+      return json.result;
+    };
+    const search = { searches: [{ type: "lex", query: "readme" }], rerank: false };
+    const limits: [string, Record<string, unknown>, string][] = [
+      ["query", search, "limit"],
+      ["query", search, "candidateLimit"],
+      ["get", { file: "readme.md" }, "maxLines"],
+      ["multi_get", { pattern: "readme.md" }, "maxLines"],
+      ["multi_get", { pattern: "readme.md" }, "maxBytes"],
+    ];
+    for (const [name, args, field] of limits) {
+      for (const value of [-1, 0, 1.5]) {
+        const result = await call(name, { ...args, [field]: value });
+        expect(result.isError, `${name} ${field}=${value}`).toBe(true);
+        expect(result.content[0].text).toContain(field);
+      }
+      const accepted = await call(name, { ...args, [field]: 100_000 });
+      expect(accepted.isError, `${name} ${field}=100000`).toBeFalsy();
+    }
+
+    // A start line below 1 still means the first line; a fraction means nothing
+    const fromZero = await call("get", { file: "readme.md", fromLine: 0, maxLines: 1 });
+    expect(fromZero.content[0].resource.text).toMatch(/^(<!--.*-->\n\n)?1: /);
+    expect((await call("get", { file: "readme.md", fromLine: 1.5 })).isError).toBe(true);
+  });
+
   test("unsupported protocol version is UnsupportedProtocolVersionError (-32022)", async () => {
     const { status, json } = await postMcp(
       {
@@ -1429,6 +1470,38 @@ describe("MCP HTTP Transport — 2026-07-28 protocol", () => {
     expect(status).toBe(400);
     expect(json.error?.code).toBe(-32022);
     expect(json.error?.data?.supported).toEqual(expect.arrayContaining([MCP_2026]));
+  });
+
+  test("multi_get marks a file as truncated only when lines are left out", async () => {
+    const db = openDatabase(dbPath);
+    const now = new Date().toISOString();
+    db.prepare(`INSERT INTO content (hash, doc, created_at) VALUES ('threelines', ?, ?)`).run("one\ntwo\nthree\n", now);
+    db.prepare(`
+      INSERT INTO documents (collection, path, title, hash, created_at, modified_at, active)
+      VALUES ('docs', 'three-lines.md', 'Three', 'threelines', ?, ?, 1)
+    `).run(now, now);
+    db.close();
+
+    const textFor = async (args: Record<string, unknown>) => {
+      const { json } = await postMcp(
+        {
+          jsonrpc: "2.0",
+          id: 3,
+          method: "tools/call",
+          params: { name: "multi_get", arguments: { pattern: "three-lines.md", ...args }, _meta: mcp2026Meta },
+        },
+        {
+          "MCP-Protocol-Version": MCP_2026,
+          "Mcp-Method": "tools/call",
+          "Mcp-Name": "multi_get",
+        },
+      );
+      return json.result.content[0].resource.text;
+    };
+
+    expect(await textFor({ maxLines: 3 })).toBe("1: one\n2: two\n3: three");
+    expect(await textFor({ maxLines: 2 })).toBe("1: one\n2: two\n\n[... truncated 1 more line]");
+    expect(await textFor({ maxLines: 1, lineNumbers: false })).toBe("one\n\n[... truncated 2 more lines]");
   });
 
   test("GET /mcp is 405 (no session GET stream)", async () => {
