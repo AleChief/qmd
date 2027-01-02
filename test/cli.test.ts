@@ -1165,6 +1165,25 @@ describe("CLI Multi-Get Command", () => {
     }
   });
 
+  test("glob matches name their collection, so equal paths can be told apart", async () => {
+    const other = await mkdtemp(join(tmpdir(), "qmd-multi-get-other-"));
+    await writeFile(join(other, "README.md"), "# Other Project\n");
+    await runQmd(["collection", "add", other, "--name", "other"], { dbPath: localDbPath });
+
+    const { stdout } = await runQmd(["multi-get", "*/README.md", "--json"], { dbPath: localDbPath });
+    const entries: { file: string; body: string }[] = JSON.parse(stdout);
+    expect(entries.map(e => e.file).sort()).toEqual(["qmd://fixtures/README.md", "qmd://other/README.md"]);
+
+    // The printed path leads back to the same document, also from the skip hint
+    for (const { file, body } of entries) {
+      const got = await runQmd(["get", file], { dbPath: localDbPath });
+      expect(got.stdout).toContain(body);
+    }
+    const skipped = await runQmd(["multi-get", "other/*.md", "--max-bytes", "1"], { dbPath: localDbPath });
+    expect(skipped.stdout).toContain("Use 'qmd get qmd://other/README.md' to retrieve.");
+    await rm(other, { recursive: true, force: true });
+  });
+
   test("--format files emits docid as its own CSV field (#760)", async () => {
     const { stdout, exitCode } = await runQmd(
       ["multi-get", "README.md", "--format", "files"],

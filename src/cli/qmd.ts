@@ -1477,9 +1477,11 @@ function multiGet(pattern: string, maxLines?: number, maxBytes: number = DEFAULT
       process.exit(1);
     }
   } else {
-    // Glob pattern - matchFilesByGlob now returns virtual paths
+    // Glob pattern: show the qmd:// path, as the list form does. The path
+    // inside the collection alone does not say which collection it is in.
     files = matchFilesByGlob(db, pattern).map(f => ({
       ...f,
+      displayPath: f.filepath,
       collection: undefined,  // Will be fetched later if needed
       path: undefined
     }));
