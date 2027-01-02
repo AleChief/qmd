@@ -3454,6 +3454,7 @@ describe("Reindex Collection file sync state (#962)", () => {
 
       const result = await reindexCollection(store, dir, "**/*.md", "notes");
       expect(result.skippedFiles).toEqual([{ file: "doc.md", code: "FILE_TOO_LARGE" }]);
+      expect(result.removed).toBe(1);
       expect(activeBody(store, "notes", "doc.md")).toBeUndefined();
       expect(syncRowCount(store, "notes", "doc.md")).toBe(0);
     } finally {
@@ -3471,8 +3472,13 @@ describe("Reindex Collection file sync state (#962)", () => {
       await reindexCollection(store, dir, "**/*.md", "notes");
       await writeFile(file, "");
 
-      await reindexCollection(store, dir, "**/*.md", "notes");
+      const result = await reindexCollection(store, dir, "**/*.md", "notes");
+      expect(result).toMatchObject({ indexed: 0, updated: 0, unchanged: 0, removed: 1 });
       expect(activeBody(store, "notes", "doc.md")).toBeUndefined();
+
+      // The file is still there and still empty: nothing left to remove
+      const again = await reindexCollection(store, dir, "**/*.md", "notes");
+      expect(again.removed).toBe(0);
     } finally {
       await rm(dir, { recursive: true, force: true });
       await cleanupTestDb(store);

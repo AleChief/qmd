@@ -1975,7 +1975,7 @@ export const REINDEX_MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 /**
  * Deactivate a previously indexed file that can no longer be indexed (it
  * became empty or grew past REINDEX_MAX_FILE_SIZE) and drop its sync row, so
- * its old content stops being searchable.
+ * its old content stops being searchable. Returns whether it was indexed.
  */
 function retireIndexedFile(
   db: Database,
@@ -1983,11 +1983,12 @@ function retireIndexedFile(
   path: string,
   livePaths: ReadonlySet<string>,
   syncStateMap: Map<string, FileSyncStateRow>,
-): void {
-  if (!findOrMigrateLegacyDocument(db, collectionName, path, livePaths)) return;
+): boolean {
+  if (!findOrMigrateLegacyDocument(db, collectionName, path, livePaths)) return false;
   deactivateDocument(db, collectionName, path);
   deleteFileSyncStateForCollection(db, collectionName, path);
   syncStateMap.delete(path);
+  return true;
 }
 
 /**
@@ -2267,7 +2268,7 @@ async function reindexCollectionIn(
   }
 
   const total = files.length;
-  let indexed = 0, updated = 0, unchanged = 0, processed = 0, metadataErrors = 0;
+  let indexed = 0, updated = 0, unchanged = 0, removed = 0, processed = 0, metadataErrors = 0;
   const skippedFiles: ReindexSkippedFile[] = [];
   const seenPaths = new Set<string>();
   const livePaths = new Set(files.map(f => normalizePathSeparators(f)));
@@ -2311,7 +2312,7 @@ async function reindexCollectionIn(
 
     // Skip large files (>10MB) — prevents OOM
     if (size > REINDEX_MAX_FILE_SIZE) {
-      retireIndexedFile(db, collectionName, path, livePaths, syncStateMap);
+      if (retireIndexedFile(db, collectionName, path, livePaths, syncStateMap)) removed++;
       processed++;
       skippedFiles.push({ file: relativeFile, code: "FILE_TOO_LARGE" });
       options?.onProgress?.({ file: relativeFile, current: processed, total });
@@ -2346,7 +2347,7 @@ async function reindexCollectionIn(
 
     if (!content.trim()) {
       // Empty file — if previously indexed, deactivate it (treat as removed)
-      retireIndexedFile(db, collectionName, path, livePaths, syncStateMap);
+      if (retireIndexedFile(db, collectionName, path, livePaths, syncStateMap)) removed++;
       processed++;
       options?.onProgress?.({ file: relativeFile, current: processed, total });
       continue;
@@ -2418,7 +2419,6 @@ async function reindexCollectionIn(
 
   // Deactivate documents that no longer exist + cleanup sync_state
   const allActive = getActiveDocumentPaths(db, collectionName);
-  let removed = 0;
   for (const path of allActive) {
     if (!seenPaths.has(path)) {
       batch.next();
