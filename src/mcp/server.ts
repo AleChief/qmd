@@ -38,6 +38,7 @@ import {
 } from "../index.js";
 import { getConfigPath, loadConfig } from "../collections.js";
 import { DEFAULT_EMBED_MODEL_URI, DEFAULT_GENERATE_MODEL_URI, DEFAULT_RERANK_MODEL_URI } from "../llm.js";
+import { hasVectorIndex } from "../vec-layout.js";
 import { decideLocalConfigGate, type SensitiveSnapshot } from "../trust.js";
 import { formatMetadataKeySummaries } from "../metadata-format.js";
 import { enableProductionMode, formatMultiGetBody } from "../store.js";
@@ -135,6 +136,8 @@ function formatSearchSummary(results: SearchResultItem[], query: string): string
   return lines.join('\n');
 }
 
+const NO_EMBEDDINGS_NOTE = "No vector embeddings yet. Run `qmd embed` to enable semantic search (vec/hyde).";
+
 function getPackageVersion(): string {
   try {
     const pkgPath = join(dirname(fileURLToPath(import.meta.url)), "../../package.json");
@@ -179,7 +182,7 @@ async function buildInstructions(store: QMDStore): Promise<string> {
   // --- Capability gaps ---
   if (!status.hasVectorIndex) {
     lines.push("");
-    lines.push("Note: No vector embeddings yet. Run `qmd embed` to enable semantic search (vec/hyde).");
+    lines.push(`Note: ${NO_EMBEDDINGS_NOTE}`);
   } else if (status.needsEmbedding > 0) {
     lines.push("");
     lines.push(`Note: ${status.needsEmbedding} documents need embedding. Run \`qmd embed\` to update.`);
@@ -446,6 +449,16 @@ Intent-aware lex (C++ performance, not sports):
         };
       }
 
+      // Without a vector index the search skips vec/hyde sub-queries. Say so,
+      // or the answer reads as "nothing in the index matches".
+      const skipsSemantic = !!searches?.some(s => s.type !== 'lex') && !hasVectorIndex(store.internal.db);
+      if (skipsSemantic && searches?.every(s => s.type !== 'lex')) {
+        return {
+          content: [{ type: "text" as const, text: `Error: ${NO_EMBEDDINGS_NOTE}` }],
+          isError: true,
+        };
+      }
+
       const filterValidation = validateFilterArgument(filter);
       if (filterValidation.error) {
         return {
@@ -500,7 +513,10 @@ Intent-aware lex (C++ performance, not sports):
       });
 
       return {
-        content: [{ type: "text", text: formatSearchSummary(filtered, primaryQuery) }],
+        content: [{
+          type: "text",
+          text: formatSearchSummary(filtered, primaryQuery) + (skipsSemantic ? `\n\nNote: ${NO_EMBEDDINGS_NOTE}` : ""),
+        }],
         structuredContent: { results: filtered },
       };
     })
