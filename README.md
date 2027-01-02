@@ -192,7 +192,8 @@ Point any MCP client at `http://localhost:8181/mcp` to connect.
 
 | Tool | Parameter | Type | Notes |
 |------|-----------|------|-------|
-| `query` | `searches` | array | Typed sub-queries (`lex`/`vec`/`hyde`), 1–10. **Required.** First gets 2x weight. |
+| `query` | `query` | string | Plain-text query, auto-expanded into `lex`/`vec`/`hyde` variants. Pass either `query` or `searches`, not both. |
+| `query` | `searches` | array | Typed sub-queries (`lex`/`vec`/`hyde`), 1–10. First gets 2x weight. |
 | `query` | `collections` | string[] | Filter by collection names (OR). **Array only** — singular `collection` is silently ignored. |
 | `query` | `filter` | object | Metadata filter (recursive `operator`-discriminated JSON AST; see [Metadata Filtering](#metadata-filtering)) |
 | `query` | `intent` | string | Disambiguation context (does not search on its own) |
@@ -205,7 +206,7 @@ Point any MCP client at `http://localhost:8181/mcp` to connect.
 | `get` | `maxLines` | number | Limit returned lines |
 | `get` | `lineNumbers` | boolean | Prefix lines with numbers (default **true**) |
 | `multi_get` | `pattern` | string | Glob pattern or comma-separated list |
-| `multi_get` | `maxBytes` | number | Skip files larger than N (default 10240) |
+| `multi_get` | `maxBytes` | number | Skip files larger than N bytes (default 65536) |
 | `multi_get` | `maxLines` | number | Limit lines per file |
 | `multi_get` | `lineNumbers` | boolean | Prefix lines with numbers (default **true**) |
 | `metadata` | `collections` | string[] | Restrict discovery to collection names (default: the collections `query` searches) |
@@ -220,7 +221,8 @@ Point any MCP client at `http://localhost:8181/mcp` to connect.
 
 Unknown parameters are silently ignored (not rejected) — double-check names if
 results seem unscoped. The HTTP `/query` and `/search` endpoints return
-`qmd://collection/path` URIs in the `file` field, matching the CLI and MCP output.
+`qmd://collection/path` URIs in the `file` field, matching the CLI output. The
+MCP `query` tool returns `collection/path`; `get` accepts both forms.
 
 ### SDK / Library Usage
 
