@@ -1029,7 +1029,7 @@ export class CollectionConfigScope {
         collection.context = {};
       }
 
-      collection.context[pathPrefix] = contextText;
+      setContextEntry(collection.context, pathPrefix, contextText);
       return { value: true, changed: true };
     }, mirror);
     return value || mirrored;
@@ -1047,11 +1047,9 @@ export class CollectionConfigScope {
     const { value, mirrored } = this.mutateConfig((config) => {
       const collection = config.collections[collectionName];
 
-      if (!collection?.context?.[pathPrefix]) {
+      if (!collection?.context || !deleteContextEntry(collection.context, pathPrefix)) {
         return { value: false, changed: false };
       }
-
-      delete collection.context[pathPrefix];
 
       // Remove empty context object
       if (Object.keys(collection.context).length === 0) {
@@ -1482,6 +1480,30 @@ export function getConfigPath(): string {
 /** Check if the default scope's config file exists. */
 export function configExists(): boolean {
   return defaultScope.configExists();
+}
+
+/**
+ * Keys of `contexts` that name the same directory as `pathPrefix`. A config
+ * edited by hand usually writes "/" and "/work", the CLI writes "" and "work",
+ * and a path typed with a trailing slash keeps it.
+ */
+function contextKeysFor(contexts: ContextMap, pathPrefix: string): string[] {
+  const bare = (path: string): string => path.replace(/^\/+|\/+$/g, "");
+  return Object.keys(contexts).filter(key => bare(key) === bare(pathPrefix));
+}
+
+/** Set the context of a path, keeping the spelling its key already has. */
+export function setContextEntry(contexts: ContextMap, pathPrefix: string, contextText: string): void {
+  const [key = pathPrefix, ...duplicates] = contextKeysFor(contexts, pathPrefix);
+  for (const duplicate of duplicates) delete contexts[duplicate];
+  contexts[key] = contextText;
+}
+
+/** Delete the context of a path. Returns false when it has none. */
+export function deleteContextEntry(contexts: ContextMap, pathPrefix: string): boolean {
+  const keys = contextKeysFor(contexts, pathPrefix);
+  for (const key of keys) delete contexts[key];
+  return keys.length > 0;
 }
 
 /**

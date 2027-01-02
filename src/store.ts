@@ -75,11 +75,13 @@ import {
   type RerankDocument,
   type ILLMSession,
 } from "./llm.js";
-import type {
-  NamedCollection,
-  Collection,
-  CollectionConfig,
-  ContextMap,
+import {
+  deleteContextEntry,
+  setContextEntry,
+  type NamedCollection,
+  type Collection,
+  type CollectionConfig,
+  type ContextMap,
 } from "./collections.js";
 import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "./metadata.js";
 import { copyCommandProcessorSpec, snapshotProcessor, type DocumentProcessor } from "./processors.js";
@@ -1606,7 +1608,7 @@ export function updateStoreContext(db: Database, collectionName: string, path: s
   if (row == null) return false;
 
   const ctxMap: ContextMap = row.context ? JSON.parse(row.context) : {};
-  ctxMap[path] = text;
+  setContextEntry(ctxMap, path, text);
   db.prepare(`UPDATE store_collections SET context = ? WHERE name = ?`).run(JSON.stringify(ctxMap), collectionName);
   return true;
 }
@@ -1617,9 +1619,8 @@ export function removeStoreContext(db: Database, collectionName: string, path: s
   if (!row.context) return false;
 
   const ctxMap: ContextMap = JSON.parse(row.context);
-  if (!(path in ctxMap)) return false;
+  if (!deleteContextEntry(ctxMap, path)) return false;
 
-  delete ctxMap[path];
   const newCtx = Object.keys(ctxMap).length > 0 ? JSON.stringify(ctxMap) : null;
   db.prepare(`UPDATE store_collections SET context = ? WHERE name = ?`).run(newCtx, collectionName);
   return true;

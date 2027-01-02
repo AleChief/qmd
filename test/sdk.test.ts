@@ -283,6 +283,15 @@ describe("context management", () => {
     expect(contexts.find(c => c.path === "/auth")).toBeUndefined();
   });
 
+  test("a context path means the same with and without outer slashes", async () => {
+    await store.addContext("docs", "/auth", "Authentication docs");
+    await store.addContext("docs", "auth/", "Login docs");
+    expect(await store.listContexts()).toEqual([{ collection: "docs", path: "/auth", context: "Login docs" }]);
+
+    expect(await store.removeContext("docs", "auth")).toBe(true);
+    expect(await store.listContexts()).toEqual([]);
+  });
+
   test("removeContext returns false for non-existent context", async () => {
     const removed = await store.removeContext("docs", "/nonexistent");
     expect(removed).toBe(false);

@@ -13,6 +13,7 @@ import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import { spawn } from "child_process";
 import { setTimeout as sleep } from "timers/promises";
+import YAML from "yaml";
 import { buildEditorUri, termLink, resolveEmbedModelForCli } from "../src/cli/qmd.ts";
 import { openDatabase } from "../src/db.ts";
 import { createStore, insertContent, insertDocument } from "../src/store.ts";
@@ -1785,6 +1786,30 @@ describe("CLI Context Management", () => {
     ], { dbPath: localDbPath });
     expect(exitCode).toBe(0);
     expect(stdout).toContain("✓ Removed context for: qmd://fixtures/notes");
+  });
+
+  test("changes and removes contexts written with a leading slash", async () => {
+    // The spelling of example-index.yml and the README
+    const configPath = join(testConfigDir, "index.yml");
+    const config = YAML.parse(readFileSync(configPath, "utf-8"));
+    config.collections.fixtures.context = { "/": "Root", "/notes": "Notes", "/docs": "Docs" };
+    writeFileSync(configPath, YAML.stringify(config));
+    const env = { dbPath: localDbPath };
+    const contexts = () => YAML.parse(readFileSync(configPath, "utf-8")).collections.fixtures.context;
+
+    const status = await runQmd(["status"], env);
+    expect(status.stdout).toContain("/notes: Notes");
+    expect(status.stdout).not.toContain("//notes");
+
+    expect((await runQmd(["context", "add", "qmd://fixtures/notes", "New notes"], env)).exitCode).toBe(0);
+    expect(contexts()).toEqual({ "/": "Root", "/notes": "New notes", "/docs": "Docs" });
+    const got = await runQmd(["get", "notes/meeting.md"], env);
+    expect(got.stdout).toContain("Folder Context: Root\n\nNew notes\n---");
+
+    expect((await runQmd(["context", "rm", "qmd://fixtures/"], env)).exitCode).toBe(0);
+    expect((await runQmd(["context", "rm", "qmd://fixtures/notes/"], env)).exitCode).toBe(0);
+    expect(contexts()).toEqual({ "/docs": "Docs" });
+    expect((await runQmd(["context", "rm", "qmd://fixtures/doc"], env)).exitCode).toBe(1);
   });
 
   test("fails to remove non-existent context", async () => {
