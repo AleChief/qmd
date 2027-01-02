@@ -7,7 +7,7 @@
 
 import { describe, test, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { chmod, copyFile, mkdtemp, rm, writeFile, mkdir, rename } from "fs/promises";
-import { existsSync, lstatSync, readFileSync, symlinkSync, writeFileSync, unlinkSync } from "fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, symlinkSync, writeFileSync, unlinkSync } from "fs";
 import { tmpdir } from "os";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
@@ -1321,6 +1321,30 @@ describe("CLI Update Command", () => {
     const { stdout, exitCode } = await runQmd(["update"], { dbPath: localDbPath });
     expect(exitCode).toBe(0);
     expect(stdout).toContain("Updating");
+  });
+
+  test("finds a collection whose path starts with ~/, as in example-index.yml", async () => {
+    const { dbPath, configDir } = await createIsolatedTestEnv("update-home");
+    const home = join(realpathSync(testDir), `home-${Date.now()}`);
+    await mkdir(join(home, "notes", "work"), { recursive: true });
+    await writeFile(join(home, "notes", "work", "plan.md"), "# Plan\n\nkept under the home directory\n");
+    await writeFile(join(configDir, "index.yml"), "collections:\n  notes:\n    path: ~/notes\n    pattern: \"**/*.md\"\n");
+    const opts = { dbPath, configDir, env: { HOME: home } };
+
+    const update = await runQmd(["update"], opts);
+    expect(update.stdout + update.stderr).not.toContain("Collection root not found");
+    expect(update.stdout).toContain("1 new, 0 updated, 0 unchanged, 0 removed");
+
+    // Commands that start from a path on disk find the collection as well
+    const context = await runQmd(["context", "add", "Work notes"], { ...opts, cwd: join(home, "notes", "work") });
+    expect(context.stdout).toContain("Added context for: qmd://notes/work");
+    const got = await runQmd(["get", join(home, "notes", "work", "plan.md")], opts);
+    expect(got.stdout).toContain("kept under the home directory");
+    const duplicate = await runQmd(["collection", "add", join(home, "notes"), "--name", "again"], opts);
+    expect(duplicate.stderr).toContain("A collection already exists for this path and pattern");
+
+    // The file keeps the spelling the user chose
+    expect(readFileSync(join(configDir, "index.yml"), "utf-8")).toContain("path: ~/notes");
   });
 
   test("deactivates stale docs when collection has zero matching files", async () => {

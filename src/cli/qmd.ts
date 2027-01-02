@@ -164,6 +164,7 @@ import {
   decideLocalConfigGate,
   gatedItems,
   hasGatedItems,
+  expandUserPath,
   isCollectionPathInsideProject,
   isLocalConfigPath,
   isLocalConfigTrustOptedIn,
@@ -1116,9 +1117,10 @@ function detectCollectionFromPath(db: Database, fsPath: string): { collectionNam
   // Find longest matching path
   let bestMatch: { name: string; path: string } | null = null;
   for (const coll of allCollections) {
-    if (realPath.startsWith(coll.path + '/') || realPath === coll.path) {
-      if (!bestMatch || coll.path.length > bestMatch.path.length) {
-        bestMatch = { name: coll.name, path: coll.path };
+    const collPath = expandUserPath(coll.path);
+    if (realPath.startsWith(collPath + '/') || realPath === collPath) {
+      if (!bestMatch || collPath.length > bestMatch.path.length) {
+        bestMatch = { name: coll.name, path: collPath };
       }
     }
   }
@@ -1956,7 +1958,7 @@ async function collectionAdd(pwd: string, globPattern: string, name?: string): P
 
   // Check if a collection with this pwd+glob already exists in YAML
   const allCollections = yamlListCollections();
-  const existingPwdGlob = allCollections.find(c => c.path === pwd && c.pattern === globPattern);
+  const existingPwdGlob = allCollections.find(c => expandUserPath(c.path) === pwd && c.pattern === globPattern);
 
   if (existingPwdGlob) {
     console.error(`${c.yellow}A collection already exists for this path and pattern:${c.reset}`);

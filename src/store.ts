@@ -83,6 +83,7 @@ import {
   type CollectionConfig,
   type ContextMap,
 } from "./collections.js";
+import { expandUserPath } from "./trust.js";
 import { METADATA_EXTRACTION_VERSION, type DocumentMetadata } from "./metadata.js";
 import { copyCommandProcessorSpec, snapshotProcessor, type DocumentProcessor } from "./processors.js";
 import { initializeProcessorSchema, requireProcessor, reindexProcessedFiles, removeProcessorState, renameProcessorState } from "./processor-store.js";
@@ -1663,7 +1664,16 @@ export function invalidateConfigHash(db: Database): void {
  * leaves the database behind the file, and the `config_hash` mismatch makes
  * the next sync repair it.
  */
-export function syncConfigToDb(db: Database, config: CollectionConfig): void {
+export function syncConfigToDb(db: Database, source: CollectionConfig): void {
+  // The YAML may say `~/notes`. Expand it before hashing, so an index that was
+  // synced with the literal path is corrected too.
+  const config: CollectionConfig = {
+    ...source,
+    collections: Object.fromEntries(Object.entries(source.collections).map(
+      ([name, coll]) => [name, coll.path ? { ...coll, path: expandUserPath(coll.path) } : coll],
+    )),
+  };
+
   // Config sync is also used on externally seeded databases before Store opens.
   initializeProcessorSchema(db);
   const configJson = JSON.stringify(config);
