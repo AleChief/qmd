@@ -1249,6 +1249,20 @@ describe("CLI Multi-Get Command", () => {
     expect(raw.stdout).not.toMatch(/^1: /m);
   });
 
+  test("-l counts only the lines it leaves out", async () => {
+    const collection = await mkdtemp(join(tmpdir(), "qmd-multi-get-lines-"));
+    await writeFile(join(collection, "three.md"), "one\ntwo\nthree\n");
+    await runQmd(["collection", "add", collection, "--name", "lines"], { dbPath: localDbPath });
+
+    const bodyFor = async (...flags: string[]) => {
+      const { stdout } = await runQmd(["multi-get", "lines/three.md", "--json", ...flags], { dbPath: localDbPath });
+      return JSON.parse(stdout)[0].body;
+    };
+    expect(await bodyFor("-l", "3")).toBe("1: one\n2: two\n3: three");
+    expect(await bodyFor("-l", "1")).toBe("1: one\n\n[... truncated 2 more lines]");
+    await rm(collection, { recursive: true, force: true });
+  });
+
   test("--full-path --md shows ./-prefixed on-disk paths and drops the docid", async () => {
     // Default runQmd cwd is fixturesDir, so notes/*.md files are subpaths.
     const { stdout, exitCode } = await runQmd(["multi-get", "notes/*.md", "--md", "--full-path"], { dbPath: localDbPath });

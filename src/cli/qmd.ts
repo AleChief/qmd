@@ -88,6 +88,7 @@ import {
   vectorSearchQuery,
   structuredSearch,
   addLineNumbers,
+  formatMultiGetBody,
   type ExpandedQuery,
   type HybridQueryExplain,
   DEFAULT_EMBED_MODEL,
@@ -1558,21 +1559,8 @@ function multiGet(pattern: string, maxLines?: number, maxBytes: number = DEFAULT
 
     if (!doc) continue;
 
-    let body = doc.body;
-
-    // Apply line limit if specified
-    if (maxLines !== undefined) {
-      const lines = body.split('\n');
-      body = lines.slice(0, maxLines).join('\n');
-      if (lines.length > maxLines) {
-        body += `\n\n[... truncated ${lines.length - maxLines} more lines]`;
-      }
-    }
-
     // Line numbers on by default (disable with --no-line-numbers).
-    if (lineNumbers) {
-      body = addLineNumbers(body);
-    }
+    const body = formatMultiGetBody(doc.body, maxLines, lineNumbers);
 
     results.push({
       file: file.filepath,

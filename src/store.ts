@@ -6653,6 +6653,24 @@ export function findDocuments(
   return { docs: results, errors };
 }
 
+/**
+ * Format a document body for multi-get: at most `maxLines` lines, numbered on
+ * request, then a note with the number of lines left out. The newline that
+ * ends a file does not start another line, and the note is not part of the
+ * document, so it gets no line number.
+ */
+export function formatMultiGetBody(body: string, maxLines: number | undefined, lineNumbers: boolean): string {
+  let text = body;
+  let note = "";
+  if (maxLines !== undefined) {
+    const lines = body.split('\n');
+    text = lines.slice(0, maxLines).join('\n');
+    const hidden = (body.endsWith('\n') ? lines.length - 1 : lines.length) - maxLines;
+    if (hidden > 0) note = `\n\n[... truncated ${hidden} more line${hidden === 1 ? '' : 's'}]`;
+  }
+  return (lineNumbers ? addLineNumbers(text) : text) + note;
+}
+
 // =============================================================================
 // Status
 // =============================================================================

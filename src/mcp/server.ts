@@ -40,7 +40,7 @@ import { getConfigPath, loadConfig } from "../collections.js";
 import { DEFAULT_EMBED_MODEL_URI, DEFAULT_GENERATE_MODEL_URI, DEFAULT_RERANK_MODEL_URI } from "../llm.js";
 import { decideLocalConfigGate, type SensitiveSnapshot } from "../trust.js";
 import { formatMetadataKeySummaries } from "../metadata-format.js";
-import { enableProductionMode } from "../store.js";
+import { enableProductionMode, formatMultiGetBody } from "../store.js";
 import { checkRequestOrigin, resolveOriginGuard } from "./origin-guard.js";
 
 // =============================================================================
@@ -625,17 +625,7 @@ Intent-aware lex (C++ performance, not sports):
           continue;
         }
 
-        let text = result.doc.body || "";
-        if (maxLines !== undefined) {
-          const lines = text.split("\n");
-          text = lines.slice(0, maxLines).join("\n");
-          if (lines.length > maxLines) {
-            text += `\n\n[... truncated ${lines.length - maxLines} more lines]`;
-          }
-        }
-        if (lineNumbers) {
-          text = addLineNumbers(text);
-        }
+        let text = formatMultiGetBody(result.doc.body || "", maxLines, lineNumbers);
         if (result.doc.context) {
           text = `<!-- Context: ${result.doc.context} -->\n\n` + text;
         }

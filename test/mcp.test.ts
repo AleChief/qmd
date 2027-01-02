@@ -1472,6 +1472,38 @@ describe("MCP HTTP Transport — 2026-07-28 protocol", () => {
     expect(json.error?.data?.supported).toEqual(expect.arrayContaining([MCP_2026]));
   });
 
+  test("multi_get marks a file as truncated only when lines are left out", async () => {
+    const db = openDatabase(dbPath);
+    const now = new Date().toISOString();
+    db.prepare(`INSERT INTO content (hash, doc, created_at) VALUES ('threelines', ?, ?)`).run("one\ntwo\nthree\n", now);
+    db.prepare(`
+      INSERT INTO documents (collection, path, title, hash, created_at, modified_at, active)
+      VALUES ('docs', 'three-lines.md', 'Three', 'threelines', ?, ?, 1)
+    `).run(now, now);
+    db.close();
+
+    const textFor = async (args: Record<string, unknown>) => {
+      const { json } = await postMcp(
+        {
+          jsonrpc: "2.0",
+          id: 3,
+          method: "tools/call",
+          params: { name: "multi_get", arguments: { pattern: "three-lines.md", ...args }, _meta: mcp2026Meta },
+        },
+        {
+          "MCP-Protocol-Version": MCP_2026,
+          "Mcp-Method": "tools/call",
+          "Mcp-Name": "multi_get",
+        },
+      );
+      return json.result.content[0].resource.text;
+    };
+
+    expect(await textFor({ maxLines: 3 })).toBe("1: one\n2: two\n3: three");
+    expect(await textFor({ maxLines: 2 })).toBe("1: one\n2: two\n\n[... truncated 1 more line]");
+    expect(await textFor({ maxLines: 1, lineNumbers: false })).toBe("one\n\n[... truncated 2 more lines]");
+  });
+
   test("GET /mcp is 405 (no session GET stream)", async () => {
     const res = await fetch(`${baseUrl}/mcp`, { method: "GET" });
     expect(res.status).toBe(405);
