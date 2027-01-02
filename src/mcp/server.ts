@@ -406,9 +406,9 @@ Intent-aware lex (C++ performance, not sports):
           "Typed sub-queries to execute (lex/vec/hyde). First gets 2x weight. Use for precise " +
           "control over retrieval strategy. Mutually exclusive with 'query'."
         ),
-        limit: z.number().optional().default(10).describe("Max results (default: 10)"),
+        limit: z.number().int().positive().optional().default(10).describe("Max results (default: 10)"),
         minScore: z.number().optional().default(0).describe("Min relevance 0-1 (default: 0)"),
-        candidateLimit: z.number().optional().describe(
+        candidateLimit: z.number().int().positive().optional().describe(
           "Maximum candidates to rerank (default: 40, lower = faster but may miss results)"
         ),
         collections: z.array(z.string()).optional().describe("Filter to collections (OR match)"),
@@ -518,8 +518,8 @@ Intent-aware lex (C++ performance, not sports):
       annotations: { readOnlyHint: true, openWorldHint: false },
       inputSchema: z.object({
         file: z.string().describe("File path or docid from search results. Supports a line-range suffix: 'pages/meeting.md:100' starts at line 100; 'pages/meeting.md:100:40' (or '#abc123:100:40') reads 40 lines from line 100."),
-        fromLine: z.number().optional().describe("Start from this line number (1-indexed)"),
-        maxLines: z.number().optional().describe("Maximum number of lines to return"),
+        fromLine: z.number().int().optional().describe("Start from this line number (1-indexed)"),
+        maxLines: z.number().int().positive().optional().describe("Maximum number of lines to return"),
         lineNumbers: z.boolean().optional().default(true).describe("Add line numbers to output (format: 'N: content'). On by default; set false for raw content."),
       }),
     },
@@ -595,8 +595,8 @@ Intent-aware lex (C++ performance, not sports):
       annotations: { readOnlyHint: true, openWorldHint: false },
       inputSchema: z.object({
         pattern: z.string().describe("Glob pattern, docid, or comma-separated list of file paths/docids"),
-        maxLines: z.number().optional().describe("Maximum lines per file"),
-        maxBytes: z.number().optional().default(DEFAULT_MULTI_GET_MAX_BYTES).describe("Skip files larger than this (default: 65536 = 64KB)"),
+        maxLines: z.number().int().positive().optional().describe("Maximum lines per file"),
+        maxBytes: z.number().int().positive().optional().default(DEFAULT_MULTI_GET_MAX_BYTES).describe("Skip files larger than this (default: 65536 = 64KB)"),
         lineNumbers: z.boolean().optional().default(true).describe("Add line numbers to output (format: 'N: content'). On by default; set false for raw content."),
       }),
     },
