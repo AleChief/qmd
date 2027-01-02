@@ -810,13 +810,17 @@ export function normalizeVirtualPath(input: string): string {
 export function parseVirtualPath(virtualPath: string): VirtualPath | null {
   // Normalize the path first
   const normalized = normalizeVirtualPath(virtualPath);
-  const [pathPart = normalized, queryString = ""] = normalized.split("?");
+  // Only `?index=name` is a query. Any other "?" is part of a file name, such
+  // as "What is this?.md", so look at the last one and leave the rest alone.
+  const queryStart = normalized.lastIndexOf("?");
+  const query = new URLSearchParams(queryStart >= 0 ? normalized.slice(queryStart + 1) : "");
+  const pathPart = query.has("index") ? normalized.slice(0, queryStart) : normalized;
 
   // Match: qmd://collection-name[/optional-path]
   // Allows: qmd://name, qmd://name/, qmd://name/path
   const match = pathPart.match(/^qmd:\/\/([^\/]+)\/?(.*)$/);
   if (!match?.[1]) return null;
-  const indexName = new URLSearchParams(queryString).get("index")?.trim() || undefined;
+  const indexName = query.get("index")?.trim() || undefined;
   return {
     collectionName: match[1],
     path: match[2] ?? '',  // Empty string for collection root

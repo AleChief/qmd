@@ -7298,6 +7298,22 @@ describe("parseVirtualPath", () => {
     });
   });
 
+  test("keeps a question mark that belongs to the file name", () => {
+    expect(parseVirtualPath("qmd://notes/faq/What is this?.md")).toEqual({
+      collectionName: "notes",
+      path: "faq/What is this?.md",
+    });
+    expect(parseVirtualPath("qmd://notes/Why?.md?index=docs-v2")).toEqual({
+      collectionName: "notes",
+      path: "Why?.md",
+      indexName: "docs-v2",
+    });
+    expect(parseVirtualPath("qmd://notes/Really?")).toEqual({
+      collectionName: "notes",
+      path: "Really?",
+    });
+  });
+
   test("returns null for non-virtual paths", () => {
     expect(parseVirtualPath("/absolute/path.md")).toBe(null);
     expect(parseVirtualPath("~/home/path.md")).toBe(null);
